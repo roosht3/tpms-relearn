@@ -9,11 +9,11 @@ New wheels or new sensors? The car will show the TPMS warning light until it lea
 3. **Verify:** the tool reads them back and only reports success if they match.
 
 > [!WARNING]
-> This tool writes to your car's TPMS control unit. It has been tested on **one car with one adapter** (see [Compatibility](#compatibility)). It is careful (see [Safety](#safety)), but you use it at your own risk. Keep your backup files.
+> This tool writes to your car's TPMS control unit. It has been tested on **two cars** (see [Compatibility](#compatibility)). It is careful (see [Safety](#safety)), but you use it at your own risk. Keep your backup files.
 
 ## What you need
 
-- A **Toyota** with a direct TPMS (sensors inside the wheels). Tested so far: C-HR 2023. See [Compatibility](#compatibility).
+- A **Toyota** with a direct TPMS (sensors inside the wheels). Tested so far: C-HR 2023, Corolla 2022. See [Compatibility](#compatibility).
 - An **ELM327 OBD adapter**: Bluetooth LE, classic Bluetooth, or USB. Tested: [Veepeak OBDCheck BLE](https://veepeak.com/products/obdcheck-ble). Not sure which kind yours is? See [step 1](#1-find-your-adapter).
 - A **computer with Bluetooth**: a Mac or a Windows 10/11 PC (Linux should work too).
 - **Python 3.11 or newer**: [python.org/downloads](https://www.python.org/downloads/)
@@ -177,14 +177,13 @@ To undo a change, run `write` again with your old IDs from the backup file.
 | Car | Adapter | Computer | Protocol | Read | Write |
 |---|---|---|---|---|---|
 | Toyota C-HR 2023 (1st gen, EU) | Veepeak OBDCheck BLE (ELM327 v1.5) | macOS | `can` | ✅ | ✅ |
+| Toyota Corolla 2022 (1.5 Dynamic Force) | Classic Bluetooth ELM327 v1.5 | Windows | `can` | ✅ | ✅ |
 
-Classic Bluetooth and USB adapters (`--port`) are supported but haven't been used with a real car yet.
-
-Windows and Linux pass the automated tests but haven't been used with a real car yet. If you run it on a Windows PC, please report how it went.
+USB adapters and Linux pass the automated tests but haven't been used with a real car yet. If you try one, please report how it went.
 
 Toyota uses the same TPMS address (`750`/`2A`) across many models, so other Toyotas, and likely Lexus, should work with one of the two supported protocols:
 
-- **`can`**: older-style requests. Tested on the C-HR above.
+- **`can`**: older-style requests. Tested on the C-HR and Corolla above.
 - **`uds`**: newer-style requests, probably used by recent models. **Not yet tested on any car.**
 
 Run `tpms-relearn probe` first. It only reads, and tells you which protocol your car answers. If you try it, please [report your result](../../issues/new?template=compatibility_report.md), even if it failed. Every report adds a row to this table, and it's the most useful contribution you can make.
@@ -199,7 +198,7 @@ Run `tpms-relearn probe` first. It only reads, and tells you which protocol your
 | `the adapter stopped responding` | The adapter fell asleep. Unplug it for 10 seconds, plug it back in, and try again. |
 | `Neither TPMS profile returned a complete ID set` | Your car may use a protocol this tool doesn't support yet. Please open a compatibility report with the log file from `sessions/`. |
 | `Current IDs differ from --expect` | Run `read` again and copy the IDs exactly, in the same order. |
-| `Write was attempted but could not be verified` | Do **not** repeat the write right away. Run `read` to see what the car has now. |
+| `Write was attempted but could not be verified` | Do **not** repeat the write right away. Run `read` to see what the car has now. If reads start failing too, switch the car off and on again, then `read` before trying another write. |
 | `BLE UART is ambiguous` | Run `tpms-relearn inspect --device DEVICE` and pass the UUIDs with `--write-char` and `--notify-char`. |
 
 ## Limitations

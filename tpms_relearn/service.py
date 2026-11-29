@@ -3,19 +3,27 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .protocol import ProtocolError, positive, validate_ids, write_payload
+from .protocol import NoResponse, ProtocolError, positive, validate_ids, write_payload
+
+
+async def ask(link, request):
+    """Read-only requests change nothing, so one retry after a missed answer is safe."""
+    try:
+        return await link.request(request)
+    except NoResponse:
+        return await link.request(request)
 
 
 async def read_ids(link, protocol):
     if protocol == "uds":
         request = bytes.fromhex("222002")
-        data = positive(await link.request(request), request)
+        data = positive(await ask(link, request), request)
         if not data:
             raise ProtocolError("Missing sensor count")
         count = data[0] & 0x0F
     elif protocol == "can":
         request = bytes.fromhex("2106")
-        data = positive(await link.request(request), request)
+        data = positive(await ask(link, request), request)
         if not data:
             raise ProtocolError("Missing sensor count")
         count = (data[0] & 0xE0) >> 5
@@ -26,7 +34,7 @@ async def read_ids(link, protocol):
     ids = []
     for i in range(count):
         request = bytes([0x22]) + (0x1023 + i).to_bytes(2, "big") if protocol == "uds" else bytes([0x21, 0x0F + i])
-        data = positive(await link.request(request), request)
+        data = positive(await ask(link, request), request)
         # A 2023 C-HR returns exactly four ID bytes after 61 xx; accept only
         # that observed layout.
         if len(data) != 4:

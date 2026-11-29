@@ -17,16 +17,19 @@ Every CAN frame starts with the extended address `2A`, followed by a normal ISO-
 ### Adapter setup
 
 ```
-ATZ ATE0 ATL0 ATS1 ATH1 ATD0 ATSP6 ATAL ATCAF0 ATCFC0 ATSH750 ATCRA758 ATST32 ATAT0 ATR1
+ATZ ATE0 ATL0 ATS1 ATH1 ATD0 ATSP6 ATAL ATCAF0 ATCFC0 ATSH750 ATCRA758 ATST64 ATAT0 ATR1
 ```
 
 - **`ATAL` is required.** By default an ELM327 answers `?` to raw frames with 8 data bytes.
 - `ATCAF0` / `ATCFC0`: the adapter does no ISO-TP formatting or flow control. `tpms-relearn` builds every frame and sends flow control itself.
+- `ATST64`: the adapter waits up to 400 ms for an answer. A 2022 Corolla sometimes answers after more than 200 ms, which gave `NO DATA` with the earlier `ATST32`. The adapter also waits this long after every reply before passing it on, so it can't be much longer: the ECU drops a segmented write if the next frame takes about a second.
 - `ATCEA 2A` with 7-byte frames (letting the adapter add the address) returned `NO DATA` on the tested adapter, so it is not used.
 
 ### Flow control
 
 The ECU replies to a first frame with `30 01 00`: block size 1, no separation time. It wants a flow-control frame after **every** consecutive frame. When the ECU sends a multi-frame reply, `tpms-relearn` answers with `2A 30 00 00 00 00 00 00`.
+
+If a read gets no answer, it is sent once more. Reads change nothing, so this is safe. Writes are never resent.
 
 ## `can` profile (tested)
 

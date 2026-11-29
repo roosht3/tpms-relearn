@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from .protocol import ProtocolError, frames, parse_frames, reassemble
+from .protocol import NoResponse, ProtocolError, frames, parse_frames, reassemble
 
 
 class Transcript:
@@ -130,8 +130,11 @@ class Elm:
 
     async def initialize(self):
         # ATAL: ELM327 default (NL) rejects 8 raw data bytes with "?".
+        # ATST64 (400 ms): a 2022 Corolla sometimes answers after 200 ms. The
+        # adapter waits this long after every reply, and the ECU drops a
+        # segmented write if the next frame takes about a second, so keep it short.
         identity = await self.command("ATZ")
-        for command in ("ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATSP6", "ATAL", "ATCAF0", "ATCFC0", "ATSH750", "ATCRA758", "ATST32", "ATAT0", "ATR1"):
+        for command in ("ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATSP6", "ATAL", "ATCAF0", "ATCFC0", "ATSH750", "ATCRA758", "ATST64", "ATAT0", "ATR1"):
             await self.at(command)
         return identity
 
@@ -146,7 +149,7 @@ class ToyotaLink:
         reply = await self.elm.command(packets[0].hex().upper())
         if len(packets) > 1:
             parts = parse_frames(reply)
-            block, delay = self.flow_control(parts)
+            block, delay = self.flow_control(parts, reply)
             sent_in_block = 0
             receiving = True
             for i, packet in enumerate(packets[1:], 1):
@@ -159,7 +162,7 @@ class ToyotaLink:
                 await asyncio.sleep(delay)
                 reply = await self.elm.command(packet.hex().upper())
                 if need_reply and not last:
-                    block, delay = self.flow_control(parse_frames(reply))
+                    block, delay = self.flow_control(parse_frames(reply), reply)
                     sent_in_block = 0
                 elif not need_reply and reply not in ("", "OK", "NO DATA"):
                     raise ProtocolError(f"Unexpected response during segmented write: {reply}")
@@ -175,14 +178,16 @@ class ToyotaLink:
         messages = reassemble(parts)
         # Never resend an operation after NRC 78: it may already be executing.
         final = [m for m in messages if m != bytes([0x7F, payload[0], 0x78])]
+        if not messages:
+            raise NoResponse(f"No answer from the TPMS unit (adapter replied {shown(reply)}). Operation outcome is unknown; do not retry a write automatically.")
         if len(final) != 1:
             raise ProtocolError("No unique final ECU response (timeout/pending). Operation outcome is unknown; do not retry a write automatically.")
         return final[0]
 
     @staticmethod
-    def flow_control(parts):
+    def flow_control(parts, reply=""):
         if len(parts) != 1 or len(parts[0]) < 3 or parts[0][0] != 0x30:
-            raise ProtocolError("Expected ISO-TP clear-to-send flow control; write stopped")
+            raise ProtocolError(f"Expected ISO-TP clear-to-send flow control, adapter replied {shown(reply)}; write stopped")
         _, block, stmin = parts[0][:3]
         if stmin <= 0x7F:
             delay = stmin / 1000
@@ -191,3 +196,7 @@ class ToyotaLink:
         else:
             raise ProtocolError("Reserved ISO-TP separation time")
         return block, delay
+
+
+def shown(reply):
+    return " / ".join(" ".join(line.split()) for line in reply.splitlines() if line.strip()) or "nothing"

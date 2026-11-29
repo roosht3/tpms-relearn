@@ -6,6 +6,10 @@ class ProtocolError(RuntimeError):
     pass
 
 
+class NoResponse(ProtocolError):
+    pass
+
+
 class NegativeResponse(ProtocolError):
     def __init__(self, service, code):
         self.service, self.code = service, code

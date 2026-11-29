@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tpms_relearn.protocol import (NegativeResponse, ProtocolError, frames, parse_frames,
+from tpms_relearn.protocol import (NegativeResponse, NoResponse, ProtocolError, frames, parse_frames,
                                positive, reassemble, sensor_id, validate_ids, write_payload)
 from tpms_relearn.service import read_ids, register, save_backup
 from tpms_relearn.transport import ToyotaLink, ble_elm, serial_elm
@@ -140,6 +140,33 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                 await register(link, "uds", NEW, OLD, link.backup)
             self.assertEqual(sum(r[0] == 0x2E for r in link.requests), 1)
 
+    async def test_read_retries_one_missed_answer(self):
+        class SlowLink(FakeLink):
+            async def request(self, request):
+                if request == bytes.fromhex("2110") and request not in self.requests:
+                    self.requests.append(request)
+                    raise NoResponse("No answer")
+                return await super().request(request)
+
+        link = SlowLink("can")
+        self.assertEqual((await read_ids(link, "can"))["ids"], OLD)
+        self.assertEqual(link.requests.count(bytes.fromhex("2110")), 2)
+
+    async def test_missed_write_answer_not_retried(self):
+        class SilentWrite(FakeLink):
+            async def request(self, request):
+                if request[0] == 0x3B:
+                    self.requests.append(request)
+                    raise NoResponse("No answer")
+                return await super().request(request)
+
+        with tempfile.TemporaryDirectory() as directory:
+            link = SilentWrite("can")
+            link.backup = Path(directory) / "backup.json"
+            with self.assertRaisesRegex(ProtocolError, "could not be verified"):
+                await register(link, "can", NEW, OLD, link.backup)
+            self.assertEqual(sum(r[0] == 0x3B for r in link.requests), 1)
+
     async def test_count_change_prevents_write(self):
         link = FakeLink()
         with self.assertRaisesRegex(ProtocolError, "number of registered sensors"):
@@ -183,6 +210,19 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError, "outcome is unknown"):
             await ToyotaLink(elm).request(bytes.fromhex("221023"))
         self.assertEqual(len(elm.commands), 1)
+
+    async def test_no_data_is_no_response(self):
+        elm = FakeElm(["NO DATA"])
+        with self.assertRaisesRegex(NoResponse, "adapter replied NO DATA"):
+            await ToyotaLink(elm).request(bytes.fromhex("2110"))
+
+    async def test_missing_flow_control_shows_reply(self):
+        # Observed on a 2022 Corolla: the third flow control frame arrived too late.
+        fc = "758 2A 30 01 00 00 00 00 00"
+        elm = FakeElm([fc, fc, fc, "NO DATA"])
+        with self.assertRaisesRegex(ProtocolError, "adapter replied NO DATA; write stopped"):
+            await ToyotaLink(elm).request(write_payload("can", OLD))
+        self.assertEqual(len(elm.commands), 4)
 
     async def test_overflow_stops_transmission(self):
         elm = FakeElm(["758 2A 32 00 00 00 00 00 00"])
